@@ -1,0 +1,890 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VELOCITY — Speed Test</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=DM+Mono:wght@300;400;500&family=Inter:wght@300;400&display=swap" rel="stylesheet" />
+  <style>
+    /* ── Reset & Variables ── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #080a0d;
+      --surface:   #0d1117;
+      --border:    #1c2333;
+      --dim:       #1e2a3a;
+      --accent:    #00e5ff;
+      --accent2:   #ff3d71;
+      --accent3:   #a8ff3e;
+      --text:      #e8edf2;
+      --muted:     #4a5568;
+      --font-display: 'Bebas Neue', sans-serif;
+      --font-mono:    'DM Mono', monospace;
+      --font-body:    'Inter', sans-serif;
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-body);
+      overflow-x: hidden;
+    }
+
+    /* ── Noise texture overlay ── */
+    body::before {
+      content: '';
+      position: fixed; inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 0;
+      opacity: 0.6;
+    }
+
+    /* ── Grid lines background ── */
+    body::after {
+      content: '';
+      position: fixed; inset: 0;
+      background-image:
+        linear-gradient(rgba(0,229,255,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0,229,255,0.03) 1px, transparent 1px);
+      background-size: 48px 48px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .wrapper {
+      position: relative; z-index: 1;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 40px 20px 60px;
+    }
+
+    /* ── Header ── */
+    header {
+      width: 100%;
+      max-width: 860px;
+      display: flex;
+      align-items: baseline;
+      gap: 16px;
+      margin-bottom: 56px;
+    }
+
+    .logo {
+      font-family: var(--font-display);
+      font-size: clamp(2.4rem, 6vw, 4rem);
+      letter-spacing: 0.12em;
+      color: var(--accent);
+      text-shadow: 0 0 40px rgba(0,229,255,0.35);
+      line-height: 1;
+    }
+
+    .logo-sub {
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      letter-spacing: 0.25em;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+
+    .server-badge {
+      margin-left: auto;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      color: var(--muted);
+      letter-spacing: 0.12em;
+      border: 1px solid var(--border);
+      padding: 5px 12px;
+      border-radius: 2px;
+    }
+
+    /* ── Main card ── */
+    .card {
+      width: 100%;
+      max-width: 860px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    /* ── Gauge section ── */
+    .gauge-area {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 48px 40px 32px;
+      position: relative;
+    }
+
+    .gauge-wrap {
+      position: relative;
+      width: 260px;
+      height: 260px;
+    }
+
+    #gauge-svg {
+      width: 100%;
+      height: 100%;
+      transform: rotate(-135deg);
+    }
+
+    .gauge-track {
+      fill: none;
+      stroke: var(--dim);
+      stroke-width: 14;
+      stroke-linecap: round;
+    }
+
+    .gauge-fill {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 14;
+      stroke-linecap: round;
+      stroke-dasharray: 659; /* 2π × 105 × (270/360) */
+      stroke-dashoffset: 659;
+      filter: drop-shadow(0 0 8px rgba(0,229,255,0.7));
+      transition: stroke-dashoffset 0.08s linear, stroke 0.3s;
+    }
+
+    .gauge-center {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      pointer-events: none;
+    }
+
+    .gauge-value {
+      font-family: var(--font-display);
+      font-size: 3.8rem;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      line-height: 1;
+      text-shadow: 0 0 24px rgba(0,229,255,0.5);
+      transition: color 0.3s;
+    }
+
+    .gauge-unit {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.2em;
+      color: var(--muted);
+      margin-top: 4px;
+    }
+
+    .gauge-label {
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      letter-spacing: 0.25em;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-top: 8px;
+    }
+
+    /* ── Stats row ── */
+    .stats-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      border-top: 1px solid var(--border);
+    }
+
+    .stat-box {
+      padding: 20px 24px;
+      border-right: 1px solid var(--border);
+      position: relative;
+      overflow: hidden;
+    }
+    .stat-box:last-child { border-right: none; }
+
+    .stat-box::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: var(--accent);
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform 0.5s ease;
+    }
+    .stat-box.active::before { transform: scaleX(1); }
+
+    .stat-icon {
+      font-size: 0.7rem;
+      color: var(--muted);
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      font-family: var(--font-mono);
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .stat-dot {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--muted);
+      transition: background 0.3s, box-shadow 0.3s;
+    }
+    .stat-box.active .stat-dot {
+      background: var(--accent);
+      box-shadow: 0 0 8px var(--accent);
+    }
+
+    .stat-value {
+      font-family: var(--font-display);
+      font-size: 2rem;
+      letter-spacing: 0.06em;
+      color: var(--text);
+      transition: color 0.3s;
+    }
+    .stat-box.active .stat-value { color: var(--accent); }
+
+    .stat-unit {
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      color: var(--muted);
+      letter-spacing: 0.15em;
+      margin-top: 2px;
+    }
+
+    /* ── Progress bar ── */
+    .progress-area {
+      padding: 0 40px 20px;
+    }
+
+    .progress-track {
+      height: 2px;
+      background: var(--dim);
+      border-radius: 1px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent), var(--accent2));
+      border-radius: 1px;
+      transition: width 0.3s ease;
+      box-shadow: 0 0 12px rgba(0,229,255,0.5);
+    }
+
+    .progress-label {
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      letter-spacing: 0.2em;
+      color: var(--muted);
+      margin-top: 8px;
+      text-transform: uppercase;
+    }
+
+    /* ── Controls ── */
+    .controls {
+      padding: 24px 40px 32px;
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      border-top: 1px solid var(--border);
+    }
+
+    .btn-start {
+      font-family: var(--font-display);
+      font-size: 1.2rem;
+      letter-spacing: 0.2em;
+      color: var(--bg);
+      background: var(--accent);
+      border: none;
+      padding: 14px 40px;
+      cursor: pointer;
+      border-radius: 2px;
+      transition: all 0.2s;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .btn-start::after {
+      content: '';
+      position: absolute; inset: 0;
+      background: rgba(255,255,255,0.1);
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+
+    .btn-start:hover:not(:disabled)::after { opacity: 1; }
+    .btn-start:hover:not(:disabled) {
+      box-shadow: 0 0 32px rgba(0,229,255,0.45);
+      transform: translateY(-1px);
+    }
+    .btn-start:active { transform: translateY(0); }
+    .btn-start:disabled {
+      background: var(--dim);
+      color: var(--muted);
+      cursor: not-allowed;
+    }
+
+    .phase-indicator {
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      letter-spacing: 0.2em;
+      color: var(--muted);
+      text-transform: uppercase;
+      flex: 1;
+    }
+
+    .phase-indicator span {
+      color: var(--accent);
+      animation: blink 1s step-end infinite;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0; }
+    }
+
+    /* ── History table ── */
+    .history-section {
+      width: 100%;
+      max-width: 860px;
+      margin-top: 24px;
+    }
+
+    .history-header {
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      letter-spacing: 0.25em;
+      color: var(--muted);
+      text-transform: uppercase;
+      padding: 0 0 10px 0;
+      border-bottom: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: 2fr 1fr 1fr 1fr 1fr;
+      gap: 8px;
+    }
+
+    .history-list { list-style: none; }
+
+    .history-row {
+      display: grid;
+      grid-template-columns: 2fr 1fr 1fr 1fr 1fr;
+      gap: 8px;
+      padding: 12px 0;
+      border-bottom: 1px solid rgba(28,35,51,0.5);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--muted);
+      animation: fadeIn 0.4s ease;
+    }
+
+    .history-row .hl { color: var(--text); }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-6px); }
+      to   { opacity: 1; transform: none; }
+    }
+
+    /* ── Speed chart ── */
+    .chart-section {
+      margin-top: 24px;
+      width: 100%;
+      max-width: 860px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 20px 24px;
+      display: none;
+    }
+    .chart-section.visible { display: block; }
+
+    .chart-title {
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      letter-spacing: 0.25em;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+
+    canvas#speedChart {
+      width: 100% !important;
+      height: 100px !important;
+    }
+
+    /* ── Footer ── */
+    footer {
+      margin-top: 40px;
+      font-family: var(--font-mono);
+      font-size: 0.6rem;
+      letter-spacing: 0.2em;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+
+    /* ── Responsive ── */
+    @media (max-width: 600px) {
+      .gauge-area { padding: 32px 20px 20px; }
+      .gauge-wrap { width: 200px; height: 200px; }
+      .gauge-value { font-size: 2.8rem; }
+      .stats-row { grid-template-columns: 1fr; }
+      .stat-box { border-right: none; border-bottom: 1px solid var(--border); }
+      .controls { padding: 20px; flex-wrap: wrap; }
+      .history-header,
+      .history-row { grid-template-columns: 1.5fr 1fr 1fr 1fr; }
+      .history-header > *:nth-child(2),
+      .history-row > *:nth-child(2) { display: none; }
+      .progress-area { padding: 0 20px 16px; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrapper">
+
+  <!-- Header -->
+  <header>
+    <div>
+      <div class="logo">VELOCITY</div>
+      <div class="logo-sub">Internet Speed Diagnostics</div>
+    </div>
+    <div class="server-badge" id="serverBadge">● CONNECTING…</div>
+  </header>
+
+  <!-- Main card -->
+  <div class="card">
+    <!-- Gauge -->
+    <div class="gauge-area">
+      <div class="gauge-wrap">
+        <svg id="gauge-svg" viewBox="0 0 240 240" xmlns="http://www.w3.org/2000/svg">
+          <!-- 270° arc, starting at 7 o'clock, clockwise -->
+          <circle class="gauge-track" cx="120" cy="120" r="105"
+                  stroke-dasharray="659 220"
+                  stroke-dashoffset="-55"/>
+          <circle class="gauge-fill" id="gaugeFill" cx="120" cy="120" r="105"
+                  stroke-dasharray="659 220"
+                  stroke-dashoffset="659"/>
+        </svg>
+        <div class="gauge-center">
+          <div class="gauge-value" id="gaugeValue">0</div>
+          <div class="gauge-unit">Mbps</div>
+          <div class="gauge-label" id="gaugeLabel">READY</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Progress -->
+    <div class="progress-area">
+      <div class="progress-track">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+      <div class="progress-label" id="progressLabel">Press start to begin test</div>
+    </div>
+
+    <!-- Stats row -->
+    <div class="stats-row">
+      <div class="stat-box" id="boxPing">
+        <div class="stat-icon"><span class="stat-dot"></span>PING</div>
+        <div class="stat-value" id="statPing">—</div>
+        <div class="stat-unit">MS</div>
+      </div>
+      <div class="stat-box" id="boxDown">
+        <div class="stat-icon"><span class="stat-dot"></span>DOWNLOAD</div>
+        <div class="stat-value" id="statDown">—</div>
+        <div class="stat-unit">Mbps</div>
+      </div>
+      <div class="stat-box" id="boxUp">
+        <div class="stat-icon"><span class="stat-dot"></span>UPLOAD</div>
+        <div class="stat-value" id="statUp">—</div>
+        <div class="stat-unit">Mbps</div>
+      </div>
+    </div>
+
+    <!-- Controls -->
+    <div class="controls">
+      <button class="btn-start" id="btnStart" onclick="runTest()">START TEST</button>
+      <div class="phase-indicator" id="phaseText"></div>
+    </div>
+  </div>
+
+  <!-- Live chart -->
+  <div class="chart-section" id="chartSection">
+    <div class="chart-title" id="chartTitle">Live Speed (Mbps)</div>
+    <canvas id="speedChart"></canvas>
+  </div>
+
+  <!-- History -->
+  <div class="history-section" id="historySection" style="display:none">
+    <div class="history-header">
+      <span>TIME</span>
+      <span>PING</span>
+      <span>DOWN</span>
+      <span>UP</span>
+      <span>RATING</span>
+    </div>
+    <ul class="history-list" id="historyList"></ul>
+  </div>
+
+  <footer>v1.0 · Self-hosted · All data processed locally</footer>
+</div>
+
+<script>
+// ────────────────────────────────────────────────────────────────────────────
+// Config
+// ────────────────────────────────────────────────────────────────────────────
+const BASE = window.location.origin;
+const DOWNLOAD_SIZE = 10 * 1024 * 1024;   // 10 MB
+const UPLOAD_SIZE   = 5  * 1024 * 1024;   // 5 MB
+const PING_ROUNDS   = 8;
+const GAUGE_MAX     = 200; // Mbps at full scale
+
+// ────────────────────────────────────────────────────────────────────────────
+// Chart setup (vanilla canvas, no library)
+// ────────────────────────────────────────────────────────────────────────────
+const chartCanvas = document.getElementById('speedChart');
+const ctx = chartCanvas.getContext('2d');
+let chartPoints = [];
+
+function resizeChart() {
+  chartCanvas.width  = chartCanvas.offsetWidth  * devicePixelRatio;
+  chartCanvas.height = chartCanvas.offsetHeight * devicePixelRatio;
+  ctx.scale(devicePixelRatio, devicePixelRatio);
+}
+
+function drawChart(color = '#00e5ff') {
+  const W = chartCanvas.offsetWidth;
+  const H = chartCanvas.offsetHeight;
+  ctx.clearRect(0, 0, W, H);
+  if (chartPoints.length < 2) return;
+
+  const maxVal = Math.max(...chartPoints, 1);
+  const pts = chartPoints.map((v, i) => ({
+    x: (i / (chartPoints.length - 1)) * W,
+    y: H - (v / maxVal) * H * 0.9 - H * 0.05,
+  }));
+
+  // Fill
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, H);
+  pts.forEach(p => ctx.lineTo(p.x, p.y));
+  ctx.lineTo(pts[pts.length - 1].x, H);
+  ctx.closePath();
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0, color + '55');
+  grad.addColorStop(1, color + '00');
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Line
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  pts.forEach(p => ctx.lineTo(p.x, p.y));
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.shadowColor = color;
+  ctx.shadowBlur = 8;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Gauge
+// ────────────────────────────────────────────────────────────────────────────
+const ARC_LEN = 659;
+
+function setGauge(mbps, color) {
+  const ratio = Math.min(mbps / GAUGE_MAX, 1);
+  const offset = ARC_LEN - ratio * ARC_LEN;
+  const fill = document.getElementById('gaugeFill');
+  fill.style.strokeDashoffset = offset;
+  if (color) {
+    fill.style.stroke = color;
+    fill.style.filter = `drop-shadow(0 0 8px ${color}88)`;
+  }
+}
+
+function setGaugeValue(v, label) {
+  document.getElementById('gaugeValue').textContent = typeof v === 'number' ? v.toFixed(v >= 100 ? 0 : 1) : v;
+  if (label) document.getElementById('gaugeLabel').textContent = label;
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// UI helpers
+// ────────────────────────────────────────────────────────────────────────────
+function setPhase(text, running = true) {
+  const el = document.getElementById('phaseText');
+  el.innerHTML = running ? `<span>●</span> ${text}` : text;
+}
+
+function setProgress(pct, label) {
+  document.getElementById('progressFill').style.width = pct + '%';
+  if (label) document.getElementById('progressLabel').textContent = label;
+}
+
+function activateBox(id) {
+  ['boxPing','boxDown','boxUp'].forEach(b => document.getElementById(b).classList.remove('active'));
+  if (id) document.getElementById(id).classList.add('active');
+}
+
+function setStat(id, val, decimals = 1) {
+  document.getElementById(id).textContent = val === null ? '—' : (typeof val === 'number' ? val.toFixed(decimals) : val);
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Ping test
+// ────────────────────────────────────────────────────────────────────────────
+async function measurePing() {
+  activateBox('boxPing');
+  setGaugeValue(0, 'PING');
+  setPhase('Measuring latency…');
+  const timings = [];
+  for (let i = 0; i < PING_ROUNDS; i++) {
+    const t0 = performance.now();
+    await fetch(`${BASE}/api/ping?_=${Date.now()}`, { cache: 'no-store' });
+    timings.push(performance.now() - t0);
+    setProgress((i + 1) / PING_ROUNDS * 25, `Ping round ${i + 1}/${PING_ROUNDS}`);
+    await sleep(80);
+  }
+  timings.sort((a, b) => a - b);
+  const median = timings[Math.floor(timings.length / 2)];
+  setStat('statPing', median, 0);
+  setGaugeValue(Math.round(median), 'ms LATENCY');
+  return median;
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Download test
+// ────────────────────────────────────────────────────────────────────────────
+async function measureDownload() {
+  activateBox('boxDown');
+  setGaugeValue(0, 'DOWNLOAD');
+  setGauge(0, '#00e5ff');
+  chartPoints = [];
+  document.getElementById('chartSection').classList.add('visible');
+  document.getElementById('chartTitle').textContent = 'Download Speed (Mbps)';
+  resizeChart();
+
+  setPhase('Testing download…');
+  const t0 = performance.now();
+  const res = await fetch(`${BASE}/api/download?size=${DOWNLOAD_SIZE}&_=${Date.now()}`, { cache: 'no-store' });
+  const reader = res.body.getReader();
+  let received = 0;
+  let lastSample = t0;
+  let lastReceived = 0;
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    received += value.length;
+    const now = performance.now();
+    const elapsed = (now - t0) / 1000;
+    const mbps = (received * 8) / 1e6 / elapsed;
+
+    if (now - lastSample > 200) {
+      const instantMbps = ((received - lastReceived) * 8) / 1e6 / ((now - lastSample) / 1000);
+      chartPoints.push(instantMbps);
+      drawChart('#00e5ff');
+      lastSample = now;
+      lastReceived = received;
+    }
+
+    setGauge(mbps, '#00e5ff');
+    setGaugeValue(mbps, 'Mbps ↓');
+    setStat('statDown', mbps);
+    setProgress(25 + (received / DOWNLOAD_SIZE) * 37.5, `Downloaded ${(received / 1e6).toFixed(1)} MB`);
+  }
+
+  const total = (performance.now() - t0) / 1000;
+  const finalMbps = (received * 8) / 1e6 / total;
+  setStat('statDown', finalMbps);
+  return finalMbps;
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Upload test
+// ────────────────────────────────────────────────────────────────────────────
+async function measureUpload() {
+  activateBox('boxUp');
+  setGaugeValue(0, 'UPLOAD');
+  setGauge(0, '#a8ff3e');
+  chartPoints = [];
+  document.getElementById('chartTitle').textContent = 'Upload Speed (Mbps)';
+  resizeChart();
+
+  setPhase('Testing upload…');
+
+  const data = new Uint8Array(UPLOAD_SIZE);
+  crypto.getRandomValues(data.slice(0, Math.min(65536, UPLOAD_SIZE)));
+
+  const t0 = performance.now();
+  let uploaded = 0;
+  let lastSample = t0;
+  let lastUploaded = 0;
+
+  // Stream upload using ReadableStream
+  const stream = new ReadableStream({
+    start(controller) {
+      const CHUNK = 64 * 1024;
+      let offset = 0;
+      function push() {
+        if (offset >= UPLOAD_SIZE) { controller.close(); return; }
+        const end = Math.min(offset + CHUNK, UPLOAD_SIZE);
+        controller.enqueue(data.slice(offset, end));
+        offset = end;
+        uploaded = offset;
+        const now = performance.now();
+        const elapsed = (now - t0) / 1000;
+        const mbps = (uploaded * 8) / 1e6 / elapsed;
+
+        if (now - lastSample > 250) {
+          const instantMbps = ((uploaded - lastUploaded) * 8) / 1e6 / ((now - lastSample) / 1000);
+          chartPoints.push(instantMbps);
+          drawChart('#a8ff3e');
+          lastSample = now;
+          lastUploaded = uploaded;
+        }
+
+        setGauge(mbps, '#a8ff3e');
+        setGaugeValue(mbps, 'Mbps ↑');
+        setStat('statUp', mbps);
+        setProgress(62.5 + (uploaded / UPLOAD_SIZE) * 37.5, `Uploaded ${(uploaded / 1e6).toFixed(1)} MB`);
+        setTimeout(push, 0);
+      }
+      push();
+    }
+  });
+
+  await fetch(`${BASE}/api/upload`, {
+    method: 'POST',
+    body: stream,
+    duplex: 'half',
+    headers: { 'Content-Type': 'application/octet-stream' },
+  }).catch(() => {
+    // Some browsers don't support streaming upload; fallback
+    return fetch(`${BASE}/api/upload`, {
+      method: 'POST',
+      body: data,
+      headers: { 'Content-Type': 'application/octet-stream' },
+    });
+  });
+
+  const total = (performance.now() - t0) / 1000;
+  const finalMbps = (UPLOAD_SIZE * 8) / 1e6 / total;
+  setStat('statUp', finalMbps);
+  return finalMbps;
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Rating helper
+// ────────────────────────────────────────────────────────────────────────────
+function rateSpeed(down) {
+  if (down >= 100) return '⚡ EXCELLENT';
+  if (down >= 25)  return '✓ GOOD';
+  if (down >= 5)   return '~ FAIR';
+  return '✗ SLOW';
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Main test runner
+// ────────────────────────────────────────────────────────────────────────────
+let running = false;
+async function runTest() {
+  if (running) return;
+  running = true;
+
+  const btn = document.getElementById('btnStart');
+  btn.disabled = true;
+  btn.textContent = 'TESTING…';
+
+  setStat('statPing', null);
+  setStat('statDown', null);
+  setStat('statUp',   null);
+  setGauge(0, '#00e5ff');
+  setProgress(0, 'Initializing…');
+
+  try {
+    const ping = await measurePing();
+    await sleep(300);
+    const down = await measureDownload();
+    await sleep(300);
+    const up   = await measureUpload();
+
+    // Done
+    activateBox(null);
+    setGauge(down, '#00e5ff');
+    setGaugeValue(down.toFixed(1), 'Mbps ↓ FINAL');
+    setProgress(100, 'Test complete');
+    setPhase('');
+
+    saveHistory(ping, down, up);
+  } catch (err) {
+    setPhase(`Error: ${err.message}`, false);
+    console.error(err);
+  } finally {
+    running = false;
+    btn.disabled = false;
+    btn.textContent = 'RUN AGAIN';
+  }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// History
+// ────────────────────────────────────────────────────────────────────────────
+const history = JSON.parse(localStorage.getItem('velocityHistory') || '[]');
+
+function saveHistory(ping, down, up) {
+  const entry = {
+    ts: new Date().toLocaleTimeString(),
+    ping: Math.round(ping),
+    down: down.toFixed(1),
+    up:   up.toFixed(1),
+    rating: rateSpeed(down),
+  };
+  history.unshift(entry);
+  if (history.length > 10) history.pop();
+  localStorage.setItem('velocityHistory', JSON.stringify(history));
+  renderHistory();
+}
+
+function renderHistory() {
+  const sec  = document.getElementById('historySection');
+  const list = document.getElementById('historyList');
+  if (history.length === 0) { sec.style.display = 'none'; return; }
+  sec.style.display = 'block';
+  list.innerHTML = history.map(h => `
+    <li class="history-row">
+      <span class="hl">${h.ts}</span>
+      <span>${h.ping} ms</span>
+      <span>${h.down}</span>
+      <span>${h.up}</span>
+      <span>${h.rating}</span>
+    </li>
+  `).join('');
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Init
+// ────────────────────────────────────────────────────────────────────────────
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function init() {
+  renderHistory();
+  resizeChart();
+  window.addEventListener('resize', () => { resizeChart(); drawChart(); });
+
+  try {
+    const res = await fetch(`${BASE}/api/ping`);
+    const data = await res.json();
+    document.getElementById('serverBadge').textContent = '● SERVER ONLINE';
+    document.getElementById('serverBadge').style.color = '#a8ff3e';
+  } catch {
+    document.getElementById('serverBadge').textContent = '● SERVER OFFLINE';
+    document.getElementById('serverBadge').style.color = '#ff3d71';
+  }
+}
+
+init();
+</script>
+</body>
+</html>
