@@ -1,0 +1,35 @@
+# Internet Speed Test Application
+# Requirements file - uses only Python standard library modules
+# 
+# Python Version: 3.8+
+# 
+# No external dependencies required! This application uses only:
+# - socket          (network communication)
+# - threading       (multi-threaded server)
+# - time            (timing and delays)
+# - random          (random data generation)
+# - logging         (logging to file and console)
+# - json            (configuration files)
+# - os              (file and system operations)
+# - sys             (system functions)
+# - datetime        (timestamp formatting)
+
+# Standard library modules (pre-installed with Python)
+# socket - Network communication via TCP sockets
+# threading - Thread management for concurrent clients
+# time - Timing functions for measurements
+# random - Random data generation for tests
+# logging - Application logging
+# json - Configuration file parsing
+# os - File system operations
+# sys - System exit and command line
+# datetime - Timestamp formatting and datetime operations
+
+# To run the application:
+# python -m pip install --upgrade pip  (optional, for latest pip version)
+# python server/server.py              (start server)
+# python client/client.py              (run client)
+
+# For development/testing (optional):
+# pip install pytest pytest-cov        (for unit testing)
+# pip install black flake8             (for code formatting)

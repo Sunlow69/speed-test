@@ -1,0 +1,30 @@
+{
+  "server": {
+    "host": "10.0.4.78",
+    "port": 8888,
+    "timeout": 15,
+    "max_connections": 10,
+    "buffer_size": 65536
+  },
+  "test": {
+    "test_duration": 10,
+    "packet_sizes": {
+      "1KB": 1024,
+      "10KB": 10240,
+      "100KB": 102400,
+      "1MB": 1048576
+    },
+    "default_packet_size": "1MB"
+  },
+  "logging": {
+    "level": "INFO",
+    "file": "logs/speed_test.log",
+    "format": "[%(asctime)s] [%(levelname)s] %(message)s",
+    "date_format": "%Y-%m-%d %H:%M:%S"
+  },
+  "performance": {
+    "thread_pool_size": 10,
+    "socket_keepalive": true,
+    "disable_nagle": true
+  }
+}

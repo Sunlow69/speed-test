@@ -1,0 +1,27 @@
+{
+  "connection": {
+    "server_host": "10.0.8.63",
+    "server_port": 8888,
+    "timeout": 15,
+    "retry_attempts": 3,
+    "retry_delay": 2
+  },
+  "test": {
+    "test_duration": 10,
+    "ping_count": 5,
+    "packet_size": "1MB",
+    "buffer_size": 65536,
+    "display_interval": 1
+  },
+  "logging": {
+    "level": "INFO",
+    "file": "logs/speed_test.log",
+    "format": "[%(asctime)s] [%(levelname)s] %(message)s",
+    "date_format": "%Y-%m-%d %H:%M:%S"
+  },
+  "display": {
+    "show_real_time": true,
+    "show_graphs": false,
+    "color_output": true
+  }
+}
