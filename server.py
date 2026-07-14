@@ -473,17 +473,22 @@ class SpeedTestServer:
         print(f"Total Data Sent:            {stats['total_bytes_sent'] / (1024**2):.2f} MB")
         print(f"Total Data Received:        {stats['total_bytes_received'] / (1024**2):.2f} MB")
         print("="*60 + "\n")
-    
-    def shutdown(self):
-        """Shutdown server and cleanup resources."""
-        self.logger.info("Shutting down server...")
+
+    def request_shutdown(self):
+        """Request a graceful shutdown from another thread."""
         self.running = False
-        
+
         if self.server_socket:
             try:
                 self.server_socket.close()
             except:
                 pass
+    
+    def shutdown(self):
+        """Shutdown server and cleanup resources."""
+        self.logger.info("Shutting down server...")
+
+        self.request_shutdown()
         
         self.print_stats()
         self.logger.info("Server stopped")
@@ -508,8 +513,22 @@ def main():
 ║     Starting server on {server.host}:{server.port}...
 ╚════════════════════════════════════════════════════════════════╝
         """)
-        
-        server.start()
+
+        print("Press Enter or type q then Enter to stop the server and show statistics.\n")
+
+        server_thread = Thread(target=server.start, daemon=True)
+        server_thread.start()
+
+        try:
+            while server_thread.is_alive():
+                command = input()
+                if command.strip().lower() in {"", "q", "quit", "exit"}:
+                    server.request_shutdown()
+                    break
+        except KeyboardInterrupt:
+            server.request_shutdown()
+
+        server_thread.join()
     
     except KeyboardInterrupt:
         print("\n\nServer interrupted by user")
