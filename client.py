@@ -4,12 +4,12 @@ Internet Speed Test Client
 ===========================
 Client application that connects to speed test server and runs comprehensive
 network speed tests. Measures ping latency, download speed, and upload speed.
-
+ 
 Author: Speed Test Application
 Version: 1.0.0
 License: MIT
 """
-
+ 
 import socket
 import time
 import random
@@ -18,12 +18,13 @@ import json
 import os
 import sys
 import threading
+import statistics
 from datetime import datetime
-
+ 
 # ============================================================================
 # CONFIGURATION AND LOGGING SETUP
 # ============================================================================
-
+ 
 class ClientConfig:
     """Manages client configuration from JSON file."""
     
@@ -65,8 +66,8 @@ class ClientConfig:
             if value is None:
                 return None
         return value
-
-
+ 
+ 
 def setup_logging(config):
     """
     Setup logging to both file and console.
@@ -106,12 +107,12 @@ def setup_logging(config):
     logger.addHandler(console_handler)
     
     return logger
-
-
+ 
+ 
 # ============================================================================
 # SPEED MEASUREMENTS AND STATISTICS
 # ============================================================================
-
+ 
 class SpeedStatistics:
     """
     Track and calculate speed statistics.
@@ -158,12 +159,12 @@ class SpeedStatistics:
     def get_min_speed(self):
         """Get minimum speed in Mbps."""
         return min(self.measurements) if self.measurements else 0
-
-
+ 
+ 
 # ============================================================================
 # SPEED TEST CLIENT CLASS
 # ============================================================================
-
+ 
 class SpeedTestClient:
     """
     Client for network speed testing.
@@ -211,6 +212,7 @@ class SpeedTestClient:
         
         # Socket
         self.socket = None
+        self._recv_buffer = b''
         
         # Results storage
         self.results = {
@@ -238,9 +240,6 @@ class SpeedTestClient:
                 
                 self.socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
                 self.socket.settimeout(self.timeout)
-                # Optimize socket for low latency
-                self.socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
                 self.socket.connect((self.server_host, self.server_port))
                 
                 print("✓ Connected to server successfully!\n")
@@ -293,7 +292,7 @@ class SpeedTestClient:
     
     def receive_response(self, timeout=None):
         """
-        Receive response from server.
+        Receive a line-based response from the server.
         
         Args:
             timeout (float): Socket timeout in seconds
@@ -305,16 +304,28 @@ class SpeedTestClient:
             ConnectionError: If socket error occurs
         """
         try:
-            if timeout:
+            if timeout is not None:
                 old_timeout = self.socket.gettimeout()
                 self.socket.settimeout(timeout)
             
-            response = self.socket.recv(1024).decode('utf-8').strip()
+            while b'\n' not in self._recv_buffer:
+                chunk = self.socket.recv(1024)
+                if not chunk:
+                    break
+                self._recv_buffer += chunk
             
-            if timeout:
+            if timeout is not None:
                 self.socket.settimeout(old_timeout)
             
-            return response
+            if b'\n' in self._recv_buffer:
+                line, self._recv_buffer = self._recv_buffer.split(b'\n', 1)
+            else:
+                line = self._recv_buffer
+                self._recv_buffer = b''
+            
+            return line.decode('utf-8', errors='replace').strip()
+        except socket.timeout:
+            return ''
         except socket.error as e:
             self.logger.error(f"Failed to receive response: {e}")
             raise ConnectionError(f"Failed to receive response: {e}")
@@ -327,6 +338,7 @@ class SpeedTestClient:
         - Minimum latency
         - Maximum latency
         - Average latency
+        - Jitter (standard deviation of latency samples)
         
         Returns:
             dict: Ping statistics
@@ -343,9 +355,9 @@ class SpeedTestClient:
                 timestamp = time.time()
                 self.send_command(f"PING {timestamp}")
                 
-                # Measure round-trip time with shorter ping-specific timeout
+                # Measure round-trip time
                 rtt_start = time.time()
-                response = self.receive_response(timeout=5)
+                response = self.receive_response(timeout=self.timeout)
                 rtt_end = time.time()
                 
                 # Calculate RTT in milliseconds
@@ -367,12 +379,14 @@ class SpeedTestClient:
                 'min': min(latencies),
                 'max': max(latencies),
                 'avg': sum(latencies) / len(latencies),
+                'jitter': statistics.stdev(latencies) if len(latencies) > 1 else 0.0,
                 'count': len(latencies)
             }
             
-            print(f"\n  Min: {ping_stats['min']:.2f} ms")
-            print(f"  Max: {ping_stats['max']:.2f} ms")
-            print(f"  Avg: {ping_stats['avg']:.2f} ms\n")
+            print(f"\n  Min:    {ping_stats['min']:.2f} ms")
+            print(f"  Max:    {ping_stats['max']:.2f} ms")
+            print(f"  Avg:    {ping_stats['avg']:.2f} ms")
+            print(f"  Jitter: {ping_stats['jitter']:.2f} ms\n")
             
             self.results['ping'] = ping_stats
             return ping_stats
@@ -410,17 +424,32 @@ class SpeedTestClient:
             total_bytes = 0
             last_display = time.time()
             last_bytes = 0
+            marker = b'TEST_COMPLETE '
             
-            # Receive data for test duration
+            # Receive data for test duration and detect completion marker in the stream
             while True:
                 try:
-                    # Receive data chunk
                     data = self.socket.recv(self.buffer_size)
-                    
                     if not data:
                         break
                     
-                    total_bytes += len(data)
+                    combined = self._recv_buffer + data
+                    marker_pos = combined.find(marker)
+                    
+                    if marker_pos != -1:
+                        # Found the completion marker. Count only payload bytes.
+                        total_bytes += marker_pos
+                        self._recv_buffer = combined[marker_pos:]
+                        break
+                    
+                    # Preserve possible partial marker at the end of the buffer
+                    if len(combined) > len(marker):
+                        preserve = combined[-(len(marker) - 1):]
+                        total_bytes += len(combined) - len(preserve)
+                        self._recv_buffer = preserve
+                    else:
+                        self._recv_buffer = combined
+                    
                     current_time = time.time()
                     elapsed = current_time - stats.start_time
                     
@@ -439,19 +468,13 @@ class SpeedTestClient:
                         
                         last_display = current_time
                         last_bytes = total_bytes
-                    
-                    # Check for test completion message
-                    if len(data) < self.buffer_size:
-                        # Might be test completion marker
-                        pass
-                
                 except socket.timeout:
                     break
             
             stats.end_time = time.time()
             elapsed_time = stats.end_time - stats.start_time
             
-            # Receive completion message
+            # Receive completion message from buffered control data or socket
             try:
                 response = self.receive_response(timeout=2)
                 if response.startswith("TEST_COMPLETE"):
@@ -459,7 +482,7 @@ class SpeedTestClient:
                     if len(parts) > 1:
                         server_bytes = int(parts[1])
                         total_bytes = server_bytes
-            except:
+            except Exception:
                 pass
             
             # Calculate final statistics
@@ -560,10 +583,18 @@ class SpeedTestClient:
             
             # Signal completion and receive confirmation
             try:
-                self.socket.close()
-                # Reconnect for any final communication
-                self.connect()
-            except:
+                self.socket.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+            
+            try:
+                response = self.receive_response(timeout=5)
+                if response.startswith("TEST_COMPLETE"):
+                    parts = response.split()
+                    if len(parts) > 1:
+                        server_bytes = int(parts[1])
+                        total_bytes = server_bytes
+            except Exception:
                 pass
             
             # Calculate final statistics
@@ -614,6 +645,7 @@ class SpeedTestClient:
             print(f"│  Minimum:        {ping['min']:8.2f} ms                                  │")
             print(f"│  Maximum:        {ping['max']:8.2f} ms                                  │")
             print(f"│  Average:        {ping['avg']:8.2f} ms                                  │")
+            print(f"│  Jitter:         {ping['jitter']:8.2f} ms                                  │")
             print(f"│  Samples:        {ping['count']:8d}                                      │")
             print("└───────────────────────────────────────────────────────────────────┘\n")
         
@@ -680,12 +712,12 @@ class SpeedTestClient:
             self.logger.error(f"Fatal error: {e}")
         finally:
             self.disconnect()
-
-
+ 
+ 
 # ============================================================================
 # MAIN ENTRY POINT
 # ============================================================================
-
+ 
 def main():
     """Main entry point for client application."""
     try:
@@ -703,7 +735,8 @@ def main():
     except Exception as e:
         print(f"Error: {e}")
         sys.exit(1)
-
-
+ 
+ 
 if __name__ == '__main__':
     main()
+ 
